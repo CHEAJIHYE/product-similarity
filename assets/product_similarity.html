@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<title>상품명·옵션 유사도 비교 도구</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root{
+    --bg:#f5f6f8;
+    --panel:#ffffff;
+    --border:#dde1e7;
+    --text:#1f2430;
+    --sub:#5b6472;
+    --accent:#2f5fe0;
+    --accent-dark:#1f47b8;
+    --high:#c6efce; --high-text:#1c6b32;
+    --mid:#ffeb9c; --mid-text:#8a6d00;
+    --low:#ffc7ce; --low-text:#a3253a;
+    --fail:#e2e5ea; --fail-text:#5b6472;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-family:"Pretendard","Apple SD Gothic Neo","Segoe UI",system-ui,-apple-system,sans-serif;
+    font-size:14px; line-height:1.5;
+  }
+  .wrap{max-width:1400px; margin:0 auto; padding:28px 24px 60px;}
+  h1{font-size:20px; font-weight:800; margin:0 0 4px;}
+  .lead{color:var(--sub); margin:0 0 22px; font-size:13px;}
+  .panel{
+    background:var(--panel); border:1px solid var(--border); border-radius:10px;
+    padding:18px 20px; margin-bottom:16px;
+  }
+  .panel h2{font-size:14px; font-weight:700; margin:0 0 12px; display:flex; align-items:center; gap:8px;}
+  .step-badge{
+    display:inline-flex; align-items:center; justify-content:center;
+    width:20px; height:20px; border-radius:6px; background:var(--accent); color:#fff;
+    font-size:11px; font-weight:800;
+  }
+  .cols2{display:grid; grid-template-columns:1fr 1fr; gap:16px;}
+  @media (max-width:900px){.cols2{grid-template-columns:1fr;}}
+  .dataset{border:1px dashed var(--border); border-radius:8px; padding:14px;}
+  .dataset h3{font-size:13px; margin:0 0 10px; color:var(--accent-dark); font-weight:700;}
+  .drop{
+    border:2px dashed var(--border); border-radius:8px; padding:16px; text-align:center;
+    color:var(--sub); cursor:pointer; font-size:12.5px; transition:.15s;
+  }
+  .drop:hover{border-color:var(--accent); color:var(--accent-dark); background:#f2f5ff;}
+  .drop.has-file{border-color:var(--accent); background:#f2f5ff; color:var(--accent-dark);}
+  input[type=file]{display:none;}
+  .field-row{display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;}
+  .field{flex:1; min-width:120px;}
+  .field label{display:block; font-size:11px; color:var(--sub); margin-bottom:4px; font-weight:600;}
+  select, input[type=number]{
+    width:100%; padding:6px 8px; border:1px solid var(--border); border-radius:6px;
+    font-size:12.5px; background:#fff; color:var(--text);
+  }
+  .preview-wrap{margin-top:12px; max-height:180px; overflow:auto; border:1px solid var(--border); border-radius:6px;}
+  table.preview{border-collapse:collapse; width:100%; font-size:11.5px;}
+  table.preview th, table.preview td{
+    border:1px solid var(--border); padding:4px 6px; white-space:nowrap; text-align:left;
+  }
+  table.preview th{background:#eef1f6; position:sticky; top:0; color:var(--sub); font-weight:700;}
+  table.preview td{max-width:160px; overflow:hidden; text-overflow:ellipsis;}
+  .sheet-tag{
+    font-size:11px; color:var(--accent-dark); background:#eef2ff; padding:2px 8px;
+    border-radius:999px; display:inline-block; margin-left:6px; font-weight:700;
+  }
+  .weights{display:flex; gap:20px; align-items:center; flex-wrap:wrap;}
+  .weight-item{display:flex; flex-direction:column; gap:4px; min-width:200px;}
+  .weight-item .val{font-size:11px; color:var(--sub);}
+  input[type=range]{width:100%; accent-color:var(--accent);}
+  .btn{
+    background:var(--accent); color:#fff; border:none; padding:9px 18px; border-radius:7px;
+    font-size:13px; font-weight:700; cursor:pointer; transition:.15s;
+  }
+  .btn:hover{background:var(--accent-dark);}
+  .btn.secondary{background:#fff; color:var(--accent-dark); border:1px solid var(--accent);}
+  .btn.secondary:hover{background:#eef2ff;}
+  .btn:disabled{background:#cbd0d8; cursor:not-allowed;}
+  .toolbar{display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:10px;}
+  .toolbar .filters{display:flex; gap:8px; align-items:center; flex-wrap:wrap;}
+  .toolbar input[type=text]{
+    padding:6px 10px; border:1px solid var(--border); border-radius:6px; font-size:12.5px; width:220px;
+  }
+  .stats{display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px;}
+  .stat{
+    border-radius:8px; padding:8px 14px; font-size:12px; font-weight:700; display:flex; gap:6px; align-items:baseline;
+  }
+  .stat .n{font-size:17px;}
+  .stat.high{background:var(--high); color:var(--high-text);}
+  .stat.mid{background:var(--mid); color:var(--mid-text);}
+  .stat.low{background:var(--low); color:var(--low-text);}
+  .stat.fail{background:var(--fail); color:var(--fail-text);}
+  .stat.total{background:#eef2ff; color:var(--accent-dark);}
+  .grid-wrap{overflow:auto; max-height:560px; border:1px solid var(--border); border-radius:8px;}
+  table.result{border-collapse:collapse; width:100%; font-size:12.5px;}
+  table.result th, table.result td{border:1px solid var(--border); padding:7px 10px; vertical-align:top;}
+  table.result th{
+    background:#2c3444; color:#fff; position:sticky; top:0; cursor:pointer; user-select:none;
+    font-weight:700; white-space:nowrap;
+  }
+  table.result th:hover{background:#3a4457;}
+  table.result td.num{text-align:center; font-variant-numeric:tabular-nums; white-space:nowrap;}
+  table.result tr:nth-child(even) td{background:#fafbfc;}
+  .badge{
+    display:inline-block; padding:3px 10px; border-radius:999px; font-weight:700; font-size:11.5px;
+  }
+  .opt-highlight{ color:#d92b2b; font-weight:800; }
+  .badge.높음{background:var(--high); color:var(--high-text);}
+  .badge.중간{background:var(--mid); color:var(--mid-text);}
+  .badge.낮음{background:var(--low); color:var(--low-text);}
+  .badge.실패{background:var(--fail); color:var(--fail-text);}
+  .empty-state{padding:40px; text-align:center; color:var(--sub); font-size:13px;}
+  .hint{font-size:11.5px; color:var(--sub); margin-top:8px;}
+  .footer-actions{display:flex; justify-content:flex-end; gap:8px; margin-top:14px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>상품명·옵션 유사도 비교 도구</h1>
+  <p class="lead">엑셀 파일 두 개(또는 같은 파일에서 두 컬럼)를 올리면, 상품명·옵션 텍스트의 유사도를 계산해 표로 보여줍니다. 모든 계산은 브라우저 안에서만 실행되고 파일은 서버로 전송되지 않습니다.</p>
+
+  <div class="panel">
+    <h2><span class="step-badge">1</span> 비교할 데이터 올리기</h2>
+    <div class="cols2">
+      <div class="dataset" id="ds-A">
+        <h3>데이터셋 A</h3>
+        <div class="drop" id="drop-A">엑셀 파일을 드래그하거나 클릭해서 선택하세요<br><span style="font-size:11px;">.xlsx / .xls</span></div>
+        <input type="file" id="file-A" accept=".xlsx,.xls,.csv" />
+        <div id="config-A" style="display:none;"></div>
+      </div>
+      <div class="dataset" id="ds-B">
+        <h3>데이터셋 B</h3>
+        <div class="drop" id="drop-B">엑셀 파일을 드래그하거나 클릭해서 선택하세요<br><span style="font-size:11px;">같은 파일을 다시 올려도 됩니다</span></div>
+        <input type="file" id="file-B" accept=".xlsx,.xls,.csv" />
+        <div id="config-B" style="display:none;"></div>
+      </div>
+    </div>
+    <p class="hint">※ 상품명·옵션이 한 행에 같이 있으면 "그룹 행 수"를 1로, 미매핑 파일처럼 상품명 다음 줄에 옵션이 오는 2행 1건 구조면 2로 두세요. 매칭키를 두 데이터셋 모두 지정하면 그 값으로 연결하고, 비워두면 같은 순서끼리 비교합니다.</p>
+  </div>
+
+  <div class="panel">
+    <h2><span class="step-badge">2</span> 유사도 가중치 · 판정 기준</h2>
+    <div class="weights">
+      <div class="weight-item">
+        <label>포함 유사도 가중치 <span class="val" id="w-cont-val">30%</span></label>
+        <input type="range" id="w-cont" min="0" max="100" value="30" />
+      </div>
+      <div class="weight-item">
+        <label>문맥 유사도 가중치 <span class="val" id="w-ctx-val">70%</span></label>
+        <input type="range" id="w-ctx" min="0" max="100" value="70" disabled />
+      </div>
+      <div class="weight-item">
+        <label>"높음" 기준 <span class="val" id="th-high-val">0.55 이상</span></label>
+        <input type="range" id="th-high" min="0" max="100" value="55" />
+      </div>
+      <div class="weight-item">
+        <label>"중간" 기준 <span class="val" id="th-mid-val">0.35 이상</span></label>
+        <input type="range" id="th-mid" min="0" max="100" value="35" />
+      </div>
+    </div>
+    <div class="footer-actions">
+      <button class="btn" id="btn-compute" disabled>비교 실행</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2><span class="step-badge">3</span> 결과</h2>
+    <div id="result-area">
+      <div class="empty-state">데이터셋 A, B를 업로드하고 컬럼을 지정한 뒤 "비교 실행"을 누르면 결과가 여기에 표시됩니다.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const state = { A:null, B:null };
+const results = { rows: [], sortKey:null, sortDir:1 };
+
+function colLetter(idx){
+  let s=''; idx++;
+  while(idx>0){ const m=(idx-1)%26; s=String.fromCharCode(65+m)+s; idx=Math.floor((idx-1)/26); }
+  return s;
+}
+
+// B는 같은 양식의 파일을 여러 개 올릴 수 있게 허용
+const MULTI = { A:false, B:true };
+
+function setupDrop(key){
+  const drop = document.getElementById('drop-'+key);
+  const input = document.getElementById('file-'+key);
+  input.multiple = !!MULTI[key];
+  drop.addEventListener('click', ()=>input.click());
+  drop.addEventListener('dragover', e=>{e.preventDefault(); drop.classList.add('has-file');});
+  drop.addEventListener('dragleave', ()=>drop.classList.remove('has-file'));
+  drop.addEventListener('drop', e=>{
+    e.preventDefault();
+    const files = Array.from(e.dataTransfer.files || []);
+    if(files.length) handleFiles(key, files);
+  });
+  input.addEventListener('change', e=>{
+    const files = Array.from(e.target.files || []);
+    if(files.length) handleFiles(key, files);
+    input.value = '';
+  });
+}
+
+function handleFiles(key, files){
+  if(!state[key] || !MULTI[key]) state[key] = { sources: [] };
+  if(!MULTI[key]) files = files.slice(0,1); // 단일 파일 데이터셋이면 마지막에 올린 파일 하나만
+  let pending = files.length;
+  files.forEach(file=>{
+    const reader = new FileReader();
+    reader.onload = (e)=>{
+      const data = new Uint8Array(e.target.result);
+      const wb = XLSX.read(data, {type:'array', cellDates:false});
+      const sheetName = wb.SheetNames[0];
+      const ws = wb.Sheets[sheetName];
+      const rawRows = XLSX.utils.sheet_to_json(ws, {header:1, defval:'', raw:false});
+      const source = { fileName:file.name, wb, sheetName, rawRows };
+      if(!MULTI[key]) state[key].sources = [source];
+      else state[key].sources.push(source);
+      pending--;
+      if(pending===0){
+        renderFileList(key);
+        renderConfig(key);
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+function removeSource(key, idx){
+  state[key].sources.splice(idx,1);
+  renderFileList(key);
+  if(state[key].sources.length){
+    renderConfig(key);
+  } else {
+    document.getElementById('config-'+key).style.display = 'none';
+    document.getElementById('drop-'+key).classList.remove('has-file');
+    checkReady();
+  }
+}
+
+function renderFileList(key){
+  const drop = document.getElementById('drop-'+key);
+  const sources = (state[key] && state[key].sources) || [];
+  if(!sources.length){
+    drop.classList.remove('has-file');
+    drop.innerHTML = key==='A'
+      ? '엑셀 파일을 드래그하거나 클릭해서 선택하세요<br><span style="font-size:11px;">.xlsx / .xls</span>'
+      : '엑셀 파일을 드래그하거나 클릭해서 선택하세요<br><span style="font-size:11px;">같은 양식이면 여러 파일을 한번에 올릴 수 있어요</span>';
+    return;
+  }
+  drop.classList.add('has-file');
+  const listHtml = sources.map((s,i)=>`
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; padding:3px 0; text-align:left;">
+      <span>✓ ${s.fileName}<span class="sheet-tag">${s.sheetName}</span></span>
+      <span data-remove-idx="${i}" style="cursor:pointer; color:#a3253a; font-weight:800; padding:0 4px;">✕</span>
+    </div>`).join('');
+  drop.innerHTML = listHtml + (MULTI[key] ? '<div style="margin-top:6px; font-size:11px;">+ 클릭하거나 드래그해서 파일 추가</div>' : '');
+  drop.querySelectorAll('[data-remove-idx]').forEach(el=>{
+    el.addEventListener('click', (ev)=>{
+      ev.stopPropagation();
+      removeSource(key, parseInt(el.dataset.removeIdx,10));
+    });
+  });
+}
+
+function changeSourceSheet(key, sheetName){
+  const src = state[key].sources[0];
+  src.sheetName = sheetName;
+  const ws = src.wb.Sheets[sheetName];
+  src.rawRows = XLSX.utils.sheet_to_json(ws, {header:1, defval:'', raw:false});
+  renderFileList(key);
+  refreshColumns(key);
+}
+
+// 데이터셋별 기본 컬럼 설정: A는 G열 하나에 상품명(1행)+옵션(다음 행), B는 G열 상품명 / H열 옵션을 하나로 병합
+// col: 원본 열 인덱스(0=A), subrow: 그룹 내 몇 번째 줄인지(1부터)
+const DEFAULTS = {
+  A: { group: 2, start: 4, name:{col:6, subrow:1}, opt:{col:6, subrow:2}, key:{col:3, subrow:2} },  // 매칭키: D열 2번째 줄(사방넷주문번호)
+  B: { group: 1, start: 2, name:'merge0', opt:{col:-1, subrow:1}, key:{col:2, subrow:1} },  // 매칭키: C열(사방넷주문번호)
+};
+// 서로 다른 열(같은 줄)을 하나의 컬럼으로 합쳐 인식시키고 싶을 때: [원본열인덱스1, 원본열인덱스2]
+const MERGE_PAIRS = {
+  A: [],
+  B: [ { cols:[6,7], label:'G+H (상품명+옵션 병합)' } ],  // G열 상품명 + H열 옵션
+};
+
+// 그룹 행 수만큼 원본 행을 옆으로(가로로) 이어붙이고, mergePairs로 지정된 서로 다른 열도 하나의 컬럼으로 합친다
+function buildEffectiveRows(rawRows, startIdx, groupSize, maxCols, mergePairs){
+  const effRows = [];
+  for(let i=startIdx; i<rawRows.length; i+=groupSize){
+    const chunk = rawRows.slice(i, i+groupSize);
+    if(!chunk.length) break;
+    const merged = [];
+    for(let s=0; s<groupSize; s++){
+      const r = chunk[s] || [];
+      for(let c=0; c<maxCols; c++) merged.push(r[c] !== undefined ? r[c] : '');
+    }
+    (mergePairs||[]).forEach(mp=>{
+      const nameVal = merged[mp.cols[0]] !== undefined && String(merged[mp.cols[0]]).trim() !== '' ? String(merged[mp.cols[0]]).trim() : '';
+      const optVal = mp.cols[1] !== undefined && merged[mp.cols[1]] !== undefined && String(merged[mp.cols[1]]).trim() !== '' ? String(merged[mp.cols[1]]).trim() : '';
+      const text = [nameVal, optVal].filter(Boolean).join(' ');
+      merged.push({ __merge:true, name:nameVal, opt:optVal, text });
+    });
+    effRows.push(merged);
+  }
+  return effRows;
+}
+
+// 셀 값(일반 문자열 또는 병합 셀 객체)에서 계산·표시용 텍스트를 꺼낸다
+function cellText(v){
+  if(v && typeof v==='object' && v.__merge) return v.text;
+  return v !== undefined && v !== null ? String(v) : '';
+}
+// 옵션 부분을 볼드로 강조한 HTML(미리보기·결과표 표시용)
+function cellHtml(v){
+  if(v && typeof v==='object' && v.__merge){
+    if(!v.opt) return escapeHtml(v.name);
+    return v.name ? `${escapeHtml(v.name)} <span class="opt-highlight">${escapeHtml(v.opt)}</span>` : `<span class="opt-highlight">${escapeHtml(v.opt)}</span>`;
+  }
+  return escapeHtml(cellText(v));
+}
+
+function effLabel(idx, maxCols, groupSize, mergePairs){
+  const baseTotal = maxCols * groupSize;
+  if(idx < baseTotal){
+    const subrow = Math.floor(idx/maxCols) + 1;
+    const col = idx % maxCols;
+    return colLetter(col) + (groupSize>1 ? `(${subrow}행)` : '');
+  }
+  const mp = (mergePairs||[])[idx-baseTotal];
+  return mp ? mp.label : `합쳐진열${idx-baseTotal+1}`;
+}
+
+function renderConfig(key){
+  const ds = state[key];
+  const box = document.getElementById('config-'+key);
+  box.style.display = 'block';
+  const def = DEFAULTS[key] || { group:1, name:{col:0,subrow:1}, opt:{col:-1,subrow:1}, key:{col:-1,subrow:1} };
+
+  const singleSource = ds.sources.length === 1;
+  const sheetRow = singleSource
+    ? `<div class="field"><label>시트</label>
+        <select id="sheet-${key}">${ds.sources[0].wb.SheetNames.map(s=>`<option value="${s}" ${s===ds.sources[0].sheetName?'selected':''}>${s}</option>`).join('')}</select>
+      </div>`
+    : `<div class="field"><label>파일</label><div style="padding:6px 0; font-size:12px; color:var(--sub);">${ds.sources.length}개 파일 병합됨 (각 파일 첫 번째 시트 사용)</div></div>`;
+
+  box.innerHTML = `
+    <div class="field-row">
+      ${sheetRow}
+      <div class="field"><label>데이터 시작 행</label>
+        <input type="number" id="start-${key}" min="1" value="${def.start || 1}" />
+      </div>
+      <div class="field"><label>그룹 행 수 (한 건이 몇 줄인지)</label>
+        <input type="number" id="group-${key}" min="1" value="${def.group}" />
+      </div>
+    </div>
+    <p class="hint" id="hint-${key}"></p>
+    <div id="cols-${key}"></div>
+  `;
+
+  if(singleSource){
+    document.getElementById('sheet-'+key).addEventListener('change', e=>changeSourceSheet(key, e.target.value));
+  }
+  document.getElementById('start-'+key).addEventListener('change', ()=>refreshColumns(key));
+  document.getElementById('group-'+key).addEventListener('change', ()=>refreshColumns(key));
+
+  refreshColumns(key, def);
+}
+
+// 시작 행 / 그룹 행 수가 바뀔 때마다: (여러 파일이면 전부) 병합 테이블을 다시 만들고, 컬럼 선택 + 미리보기를 갱신
+function refreshColumns(key, defOverride){
+  const ds = state[key];
+  const start = Math.max(1, parseInt(document.getElementById('start-'+key).value,10) || 1) - 1;
+  const groupSize = Math.max(1, parseInt(document.getElementById('group-'+key).value,10) || 1);
+  const maxCols = Math.max(...ds.sources.map(s=>s.rawRows.reduce((m,r)=>Math.max(m, r.length), 0)));
+  const mergePairs = MERGE_PAIRS[key] || [];
+
+  ds.effectiveRows = [];
+  ds.sourceRanges = []; // 각 파일이 결과에서 차지하는 범위(디버깅/향후 확장용)
+  ds.sources.forEach(src=>{
+    const from = ds.effectiveRows.length;
+    const rows = buildEffectiveRows(src.rawRows, start, groupSize, maxCols, mergePairs);
+    ds.effectiveRows.push(...rows);
+    ds.sourceRanges.push({ fileName: src.fileName, from, to: ds.effectiveRows.length });
+  });
+  ds.effGroupSize = groupSize;
+  ds.effMaxCols = maxCols;
+  ds.effMergePairs = mergePairs;
+
+  const baseTotal = maxCols * groupSize;
+  const totalCols = baseTotal + mergePairs.length;
+
+  const def = defOverride || DEFAULTS[key] || { name:{col:0,subrow:1}, opt:{col:-1,subrow:1}, key:{col:-1,subrow:1} };
+  const clampSubrow = s => Math.min(Math.max(s,1), groupSize);
+  const toIdx = d => {
+    if(typeof d === 'string' && d.startsWith('merge')){
+      return baseTotal + parseInt(d.replace('merge',''),10);
+    }
+    return d.col<0 ? -1 : (clampSubrow(d.subrow)-1)*maxCols + d.col;
+  };
+  const defName = toIdx(def.name), defOpt = (def.opt && def.opt.col===-1 && typeof def.opt!=='string') ? -1 : toIdx(def.opt), defKey = toIdx(def.key);
+
+  const sample0 = ds.effectiveRows[0] || [];
+  const colOptions = (includeNone, selected)=>{
+    let opts = includeNone ? `<option value="-1" ${selected===-1?'selected':''}>— 없음 —</option>` : '';
+    for(let c=0;c<totalCols;c++){
+      const sample = sample0[c] !== undefined ? cellText(sample0[c]).slice(0,12) : '';
+      opts += `<option value="${c}" ${c===selected?'selected':''}>${effLabel(c, maxCols, groupSize, mergePairs)} (${sample})</option>`;
+    }
+    return opts;
+  };
+
+  const colsBox = document.getElementById('cols-'+key);
+  colsBox.innerHTML = `
+    <div class="field-row">
+      <div class="field"><label>상품명 컬럼</label>
+        <select id="name-${key}">${colOptions(false, defName)}</select>
+      </div>
+      <div class="field"><label>옵션 컬럼</label>
+        <select id="opt-${key}">${colOptions(true, defOpt)}</select>
+      </div>
+      <div class="field"><label>매칭키 컬럼</label>
+        <select id="key-${key}">${colOptions(true, defKey)}</select>
+      </div>
+    </div>
+    <div class="preview-wrap"><table class="preview" id="prev-${key}"></table></div>
+  `;
+  ['name-'+key,'opt-'+key,'key-'+key].forEach(id=>{
+    document.getElementById(id).addEventListener('change', checkReady);
+  });
+
+  document.getElementById('hint-'+key).textContent = (groupSize>1
+    ? `${groupSize}줄이 1건으로 묶여 옆으로 나란히 배치됩니다. `
+    : '한 줄이 1건입니다. ') + (mergePairs.length ? mergePairs.map(mp=>mp.label).join(', ') + ' 컬럼은 이미 하나로 합쳐져 있습니다. ' : '')
+    + (ds.sources.length>1 ? `총 ${ds.sources.length}개 파일, ${ds.effectiveRows.length}건이 합쳐졌습니다.` : '');
+
+  renderPreview(key);
+  checkReady();
+}
+
+function renderPreview(key){
+  const ds = state[key];
+  const table = document.getElementById('prev-'+key);
+  const maxCols = ds.effMaxCols, groupSize = ds.effGroupSize, mergePairs = ds.effMergePairs;
+  const totalCols = maxCols * groupSize + mergePairs.length;
+  const previewRows = ds.effectiveRows.slice(0, 8);
+  let html = '<tr><th>#</th>' + Array.from({length:totalCols}, (_,c)=>`<th>${effLabel(c, maxCols, groupSize, mergePairs)}</th>`).join('') + '</tr>';
+  previewRows.forEach((row, i)=>{
+    html += `<tr><th>${i+1}</th>` + Array.from({length:totalCols}, (_,c)=>`<td>${row[c] !== undefined ? cellHtml(row[c]) : ''}</td>`).join('') + '</tr>';
+  });
+  table.innerHTML = html;
+}
+
+function checkReady(){
+  const ready = state.A && state.B && state.A.effectiveRows && state.B.effectiveRows;
+  document.getElementById('btn-compute').disabled = !ready;
+}
+
+// ---------- 유사도 계산 ----------
+function normalize(text){
+  if(text === null || text === undefined) return '';
+  let t = String(text);
+  t = t.replace(/\[[^\]]*\]/g, ' ');
+  t = t.replace(/[^\wㄱ-ㅎㅏ-ㅣ가-힣0-9a-zA-Z\s]/g, ' ');
+  t = t.replace(/\s+/g, ' ').trim().toLowerCase();
+  return t;
+}
+function tokens(text){ return new Set(normalize(text).split(' ').filter(Boolean)); }
+
+function longestCommonSubstring(a,b){
+  if(!a || !b) return 0;
+  const m=a.length, n=b.length;
+  let prev = new Array(n+1).fill(0);
+  let best = 0;
+  for(let i=1;i<=m;i++){
+    const cur = new Array(n+1).fill(0);
+    for(let j=1;j<=n;j++){
+      if(a[i-1]===b[j-1]){ cur[j] = prev[j-1]+1; if(cur[j]>best) best=cur[j]; }
+    }
+    prev = cur;
+  }
+  return best;
+}
+function longestCommonSubsequence(a,b){
+  if(!a || !b) return 0;
+  const m=a.length, n=b.length;
+  let prev = new Array(n+1).fill(0);
+  for(let i=1;i<=m;i++){
+    const cur = new Array(n+1).fill(0);
+    for(let j=1;j<=n;j++){
+      cur[j] = a[i-1]===b[j-1] ? prev[j-1]+1 : Math.max(prev[j], cur[j-1]);
+    }
+    prev = cur;
+  }
+  return prev[n];
+}
+function containmentScore(a,b){
+  const na=normalize(a), nb=normalize(b);
+  if(!na || !nb) return 0;
+  const lcs = longestCommonSubstring(na, nb);
+  const shorter = Math.min(na.length, nb.length);
+  return shorter ? +(lcs/shorter).toFixed(3) : 0;
+}
+function contextScore(a,b){
+  const ta=tokens(a), tb=tokens(b);
+  const union = new Set([...ta, ...tb]);
+  let inter = 0; ta.forEach(t=>{ if(tb.has(t)) inter++; });
+  const jaccard = union.size ? inter/union.size : 0;
+  const na=normalize(a), nb=normalize(b);
+  const lcseq = (na && nb) ? longestCommonSubsequence(na, nb) : 0;
+  const seqRatio = (na.length+nb.length) ? (2*lcseq)/(na.length+nb.length) : 0;
+  return +((jaccard+seqRatio)/2).toFixed(3);
+}
+
+// ---------- 레코드 생성 (이미 옆으로 병합된 effectiveRows를 그대로 사용) ----------
+function buildRecords(key){
+  const ds = state[key];
+  const nameCol = parseInt(document.getElementById('name-'+key).value,10);
+  const optCol = parseInt(document.getElementById('opt-'+key).value,10);
+  const keyCol = parseInt(document.getElementById('key-'+key).value,10);
+
+  const records = [];
+  ds.effectiveRows.forEach(row=>{
+    const nameCell = row[nameCol];
+    let dispName, dispOpt;
+    if(nameCell && typeof nameCell==='object' && nameCell.__merge){
+      // 이미 병합된 셀(예: 상품명+옵션): 셀 안의 name/opt를 그대로 표시용으로 사용
+      dispName = nameCell.name;
+      dispOpt = nameCell.opt;
+    } else {
+      dispName = row[nameCol] !== undefined ? cellText(row[nameCol]).trim() : '';
+      dispOpt = (optCol >= 0 && row[optCol] !== undefined) ? cellText(row[optCol]).trim() : '';
+    }
+    const combined = (dispName + ' ' + dispOpt).trim();
+    if(!combined) return;
+    let keyVal = null;
+    if(keyCol >= 0){
+      const v = row[keyCol];
+      const kt = cellText(v).trim();
+      if(kt !== '') keyVal = kt;
+    }
+    records.push({ name:dispName, opt:dispOpt, combined, key: keyVal });
+  });
+  return records;
+}
+
+function judge(score, thHigh, thMid){
+  if(score >= thHigh) return '높음';
+  if(score >= thMid) return '중간';
+  return '낮음';
+}
+
+// 판정 사유: 어떤 근거로 이 점수/판정이 나왔는지 사람이 읽을 수 있는 문장으로 정리
+function buildReason(aText, bText, cont, ctx, score, judgeLabel, thHigh, thMid){
+  const ta = tokens(aText), tb = tokens(bText);
+  const common = [...ta].filter(t=>tb.has(t) && t.length>1);
+  const onlyA = [...ta].filter(t=>!tb.has(t) && t.length>1).slice(0,4);
+  const onlyB = [...tb].filter(t=>!ta.has(t) && t.length>1).slice(0,4);
+
+  const parts = [];
+  parts.push(`종합점수 ${score} = 포함 ${cont} · 문맥 ${ctx}`);
+  parts.push(common.length ? `공통 단어(${common.length}개): ${common.slice(0,6).join(', ')}` : '공통 단어 없음');
+  if(judgeLabel==='낮음'){
+    if(onlyA.length) parts.push(`A에만 있는 단어: ${onlyA.join(', ')}`);
+    if(onlyB.length) parts.push(`B에만 있는 단어: ${onlyB.join(', ')}`);
+  }
+  parts.push(judgeLabel==='높음' ? `기준(${thHigh} 이상) 충족` : judgeLabel==='중간' ? `기준(${thMid}~${thHigh} 미만) 해당` : `기준(${thMid} 미만) 미달`);
+  return parts.join(' / ');
+}
+
+function runCompare(){
+  const wCont = parseInt(document.getElementById('w-cont').value,10)/100;
+  const wCtx = 1 - wCont;
+  const thHigh = parseInt(document.getElementById('th-high').value,10)/100;
+  const thMid = parseInt(document.getElementById('th-mid').value,10)/100;
+
+  const recA = buildRecords('A');
+  const recB = buildRecords('B');
+
+  const useKey = recA.some(r=>r.key!==null) && recB.some(r=>r.key!==null);
+  const rows = [];
+
+  if(useKey){
+    const byKeyB = {};
+    recB.forEach(r=>{ if(r.key!==null){ (byKeyB[r.key] = byKeyB[r.key]||[]).push(r); } });
+    recA.forEach((a, idx)=>{
+      const matches = a.key!==null ? (byKeyB[a.key]||[]) : [];
+      if(!matches.length){
+        rows.push({ idx:idx+1, key:a.key, aText:a.combined, bText:'', bName:'', bOpt:'', matchCount:0, matchIdx:0, cont:null, ctx:null, score:null, judge:'실패', reason:'매칭키에 해당하는 B 데이터가 없습니다.' });
+      } else {
+        matches.forEach((m, mi)=>{
+          const cont = containmentScore(a.combined, m.combined);
+          const ctx = contextScore(a.combined, m.combined);
+          const score = +(wCont*cont + wCtx*ctx).toFixed(3);
+          const j = judge(score, thHigh, thMid);
+          const reason = buildReason(a.combined, m.combined, cont, ctx, score, j, thHigh, thMid) +
+            (matches.length>1 ? ` / 같은 매칭키 상품 ${matches.length}건 중 ${mi+1}번째` : '');
+          rows.push({ idx:idx+1, key:a.key, aText:a.combined, bText:m.combined, bName:m.name, bOpt:m.opt, matchCount:matches.length, matchIdx:mi+1, cont, ctx, score, judge:j, reason });
+        });
+      }
+    });
+  } else {
+    const n = Math.min(recA.length, recB.length);
+    for(let i=0;i<n;i++){
+      const a = recA[i], b = recB[i];
+      const cont = containmentScore(a.combined, b.combined);
+      const ctx = contextScore(a.combined, b.combined);
+      const score = +(wCont*cont + wCtx*ctx).toFixed(3);
+      const j = judge(score, thHigh, thMid);
+      const reason = buildReason(a.combined, b.combined, cont, ctx, score, j, thHigh, thMid);
+      rows.push({ idx:i+1, key:'-', aText:a.combined, bText:b.combined, bName:b.name, bOpt:b.opt, matchCount:1, matchIdx:1, cont, ctx, score, judge:j, reason });
+    }
+  }
+
+  results.rows = rows;
+  renderResults();
+}
+
+function renderResults(){
+  const area = document.getElementById('result-area');
+  const rows = results.rows;
+  if(!rows.length){
+    area.innerHTML = '<div class="empty-state">결과가 없습니다. 컬럼 설정을 확인해주세요.</div>';
+    return;
+  }
+  const counts = { 높음:0, 중간:0, 낮음:0, 실패:0 };
+  rows.forEach(r=>counts[r.judge]++);
+
+  area.innerHTML = `
+    <div class="stats">
+      <div class="stat total">전체 <span class="n">${rows.length}</span></div>
+      <div class="stat high">높음 <span class="n">${counts['높음']}</span></div>
+      <div class="stat mid">중간 <span class="n">${counts['중간']}</span></div>
+      <div class="stat low">낮음 <span class="n">${counts['낮음']}</span></div>
+      <div class="stat fail">매칭실패 <span class="n">${counts['실패']}</span></div>
+    </div>
+    <div class="toolbar">
+      <div class="filters">
+        <select id="filter-judge">
+          <option value="전체">전체 판정</option>
+          <option value="높음">높음만</option>
+          <option value="중간">중간만</option>
+          <option value="낮음">낮음만</option>
+          <option value="실패">매칭실패만</option>
+        </select>
+        <input type="text" id="filter-text" placeholder="텍스트 검색..." />
+      </div>
+      <button class="btn secondary" id="btn-export">엑셀로 내보내기</button>
+    </div>
+    <div class="grid-wrap"><table class="result" id="result-table"></table></div>
+  `;
+
+  document.getElementById('filter-judge').addEventListener('change', drawTable);
+  document.getElementById('filter-text').addEventListener('input', drawTable);
+  document.getElementById('btn-export').addEventListener('click', exportXlsx);
+
+  drawTable();
+}
+
+function getFilteredSorted(){
+  const judgeF = document.getElementById('filter-judge').value;
+  const textF = (document.getElementById('filter-text').value||'').toLowerCase();
+  let rows = results.rows.filter(r=>{
+    if(judgeF!=='전체' && r.judge!==judgeF) return false;
+    if(textF && !(r.aText.toLowerCase().includes(textF) || r.bText.toLowerCase().includes(textF))) return false;
+    return true;
+  });
+  if(results.sortKey){
+    rows = rows.slice().sort((x,y)=>{
+      const vx = x[results.sortKey], vy = y[results.sortKey];
+      if(vx===null) return 1; if(vy===null) return -1;
+      if(vx < vy) return -1*results.sortDir;
+      if(vx > vy) return 1*results.sortDir;
+      return 0;
+    });
+  }
+  return rows;
+}
+
+function drawTable(){
+  const rows = getFilteredSorted();
+  const table = document.getElementById('result-table');
+  const cols = [
+    {k:'idx', label:'#'}, {k:'key', label:'매칭키'},
+    {k:'aText', label:'A 텍스트'}, {k:'bText', label:'B 텍스트'},
+    {k:'matchCount', label:'매칭건수'}, {k:'cont', label:'포함유사도'},
+    {k:'ctx', label:'문맥유사도'}, {k:'score', label:'종합점수'}, {k:'judge', label:'판정'},
+    {k:'reason', label:'판정 사유'}
+  ];
+  let thead = '<tr>' + cols.map(c=>`<th data-key="${c.k}">${c.label}${results.sortKey===c.k ? (results.sortDir>0?' ▲':' ▼') : ''}</th>`).join('') + '</tr>';
+  let tbody = rows.map(r=>`<tr>
+    <td class="num">${r.idx}</td>
+    <td class="num">${r.key ?? ''}</td>
+    <td>${escapeHtml(r.aText)}</td>
+    <td>${r.bOpt ? (r.bName ? `${escapeHtml(r.bName)} <span class="opt-highlight">${escapeHtml(r.bOpt)}</span>` : `<span class="opt-highlight">${escapeHtml(r.bOpt)}</span>`) : escapeHtml(r.bText)}</td>
+    <td class="num">${r.matchCount>1 ? `${r.matchIdx}/${r.matchCount}건` : r.matchCount}</td>
+    <td class="num">${r.cont ?? ''}</td>
+    <td class="num">${r.ctx ?? ''}</td>
+    <td class="num">${r.score ?? ''}</td>
+    <td class="num"><span class="badge ${r.judge}">${r.judge}</span></td>
+    <td style="font-size:11.5px; color:var(--sub); min-width:260px;">${escapeHtml(r.reason)}</td>
+  </tr>`).join('');
+  table.innerHTML = thead + tbody;
+
+  table.querySelectorAll('th').forEach(th=>{
+    th.addEventListener('click', ()=>{
+      const key = th.dataset.key;
+      if(results.sortKey===key) results.sortDir *= -1; else { results.sortKey=key; results.sortDir=1; }
+      drawTable();
+    });
+  });
+}
+
+function escapeHtml(s){
+  return String(s ?? '').replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+function exportXlsx(){
+  const rows = getFilteredSorted();
+  const data = rows.map(r=>({
+    '#': r.idx, '매칭키': r.key, 'A 텍스트': r.aText, 'B 텍스트': r.bText,
+    '매칭건수': r.matchCount>1 ? `${r.matchIdx}/${r.matchCount}건` : r.matchCount,
+    '포함유사도': r.cont, '문맥유사도': r.ctx, '종합점수': r.score, '판정': r.judge, '판정 사유': r.reason
+  }));
+  const ws = XLSX.utils.json_to_sheet(data);
+  ws['!cols'] = [{wch:5},{wch:16},{wch:45},{wch:45},{wch:10},{wch:10},{wch:10},{wch:10},{wch:10},{wch:60}];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, '유사도비교결과');
+  XLSX.writeFile(wb, '상품명옵션_유사도비교_결과.xlsx');
+}
+
+// ---------- 가중치/기준 슬라이더 ----------
+document.getElementById('w-cont').addEventListener('input', e=>{
+  const v = parseInt(e.target.value,10);
+  document.getElementById('w-cont-val').textContent = v+'%';
+  document.getElementById('w-ctx').value = 100-v;
+  document.getElementById('w-ctx-val').textContent = (100-v)+'%';
+});
+document.getElementById('th-high').addEventListener('input', e=>{
+  document.getElementById('th-high-val').textContent = (e.target.value/100).toFixed(2)+' 이상';
+});
+document.getElementById('th-mid').addEventListener('input', e=>{
+  document.getElementById('th-mid-val').textContent = (e.target.value/100).toFixed(2)+' 이상';
+});
+document.getElementById('btn-compute').addEventListener('click', runCompare);
+
+setupDrop('A');
+setupDrop('B');
+</script>
+</body>
+</html>
